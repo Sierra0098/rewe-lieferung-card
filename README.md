@@ -108,7 +108,19 @@ Hintergrund, Schrift und Rahmen kommen aus deinem Theme. Im Theme lassen sich zu
 
 ## Entwicklung
 
-`npm install && npx playwright install chromium && npm test`
+Nur für alle, die am Code der Karte mitarbeiten möchten. Für die Nutzung in Home Assistant
+reicht die Installation über HACS.
+
+Die Tests öffnen die Karte in einem Testbrowser mit erfundenen Lieferdaten und prüfen Anzeige,
+Tasten und Links. Voraussetzung ist [Node.js](https://nodejs.org):
+
+```bash
+npm install                      # Hilfsprogramme für die Tests laden
+npx playwright install chromium  # Testbrowser laden
+npm test                         # Tests starten
+```
+
+Auf GitHub laufen sie bei jeder Änderung automatisch.
 
 ## Hinweis
 
