@@ -162,6 +162,27 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   assert.equal(await page.evaluate(() => window.card.shadowRoot.querySelector("dialog").open), false);
   await done(page);
 
+  // Einfarbig: überall dieselbe Farbe, auch im Popup; helle Farben bekommen dunkle Symbole.
+  for (const [file, theme, color, on] of [["einfarbig", "hell", undefined, "#fff"], ["einfarbig-dunkel", "dunkel", "#00897b", "#fff"], ["einfarbig-gelb", "hell", [250, 210, 60], "#1c1c1e"]]) {
+    page = await open(browser, "unterwegs", { theme, config: { layout: "full", colors: "single", ...(color ? { color } : {}) } });
+    await page.shot(file);
+    const seen = await page.evaluate(() => {
+      const all = (q, prop) => [...new Set([...window.card.shadowRoot.querySelectorAll(q)].map((e) => getComputedStyle(e)[prop]))];
+      return { circles: all(".info .circle", "backgroundColor"), icons: all(".action ha-icon", "color"), on: window.card.style.getPropertyValue("--on") };
+    });
+    assert.equal(seen.circles.length, 1);
+    assert.equal(seen.icons.length, 1);
+    assert.equal(seen.on, on);
+    await done(page);
+  }
+  page = await open(browser, "unterwegs", { config: { colors: "single", color: "#00897b" } });
+  assert.equal(await page.evaluate(() => { try { window.card.setConfig({ color: "red;}" }); return "ok"; } catch { return "abgelehnt"; } }), "abgelehnt");
+  await page.click("button.compact");
+  await page.waitForTimeout(250);
+  await page.shot("einfarbig-popup");
+  assert.equal(await page.evaluate(() => window.card.shadowRoot.querySelector("dialog").className), "single");
+  await done(page);
+
   // Ohne äußeren Rand
   for (const layout of ["popup", "full"]) {
     page = await open(browser, "unterwegs", { config: { layout, border: false } });

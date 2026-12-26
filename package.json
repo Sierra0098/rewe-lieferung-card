@@ -1,6 +1,6 @@
 {
   "name": "rewe-lieferung-card",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Dashboard-Karte für die Home-Assistant-Integration REWE Lieferung",
   "license": "MIT",

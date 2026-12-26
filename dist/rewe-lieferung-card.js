@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.1.1";
+const VERSION = "0.2.0";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -20,6 +20,18 @@ const COLORS = {
   purple: "#8e6bbf",
   teal: "#00897b",
 };
+
+const DEFAULT_COLOR = [91, 107, 214];
+
+/** Farbe aus dem Editor ([r, g, b]) oder aus YAML ("#5b6bd6"); null, wenn ungültig. */
+function parseColor(value) {
+  if (Array.isArray(value)) {
+    const ok = value.length === 3 && value.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
+    return ok ? value : null;
+  }
+  const hex = /^#([0-9a-f]{6})$/i.exec(value || "");
+  return hex ? [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)) : null;
+}
 
 const TEXTS = {
   de: {
@@ -71,6 +83,10 @@ const TEXTS = {
       popup: "Klein: Kachel für die Übersicht",
       full: "Groß: alle Details, auch für ein eigenes Popup",
       border: "Äußeren Rand anzeigen",
+      colors: "Farben",
+      multi: "Bunt",
+      single: "Einfarbig",
+      color: "Farbe",
       tap_action: "Beim Antippen (Standard = eingebautes Popup)",
     },
   },
@@ -123,6 +139,10 @@ const TEXTS = {
       popup: "Small: tile for the overview",
       full: "Large: all details, also for your own popup",
       border: "Show outer border",
+      colors: "Colors",
+      multi: "Colorful",
+      single: "Single color",
+      color: "Color",
       tap_action: "When tapped (default = built-in popup)",
     },
   },
@@ -293,7 +313,7 @@ function buildModel(hass, stateObj) {
 }
 
 const STYLE = `
-  :host { display: block; --rewe-red: var(--rewe-status-color, ${COLORS.red}); }
+  :host { display: block; --rewe-accent: var(--rewe-status-color, ${COLORS.red}); }
   * { box-sizing: border-box; }
   ha-card, dialog { font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
   button {
@@ -311,9 +331,9 @@ const STYLE = `
   }
   .circle {
     flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
-    background: var(--c); color: #fff; --mdc-icon-size: 22px;
+    background: var(--c); color: var(--on, #fff); --mdc-icon-size: 22px;
   }
-  .off { --c: var(--disabled-color, #8a8d99); }
+  .off { --c: var(--disabled-color, #8a8d99); --on: #fff; }
 
   /* Äußerer Rahmen: an- und abschaltbar */
   ha-card.outer { border-radius: 30px; overflow: visible; }
@@ -337,7 +357,7 @@ const STYLE = `
   .compact .big { font-size: 19px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
   .bar { display: flex; gap: 5px; margin-top: 12px; }
   .bar i { flex: 1; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 13%, transparent); }
-  .bar i.done { background: var(--rewe-red); }
+  .bar i.done { background: var(--rewe-accent); }
 
   .head { display: flex; align-items: center; padding: 0 6px 0 8px; margin-bottom: 14px; font-size: 16px; font-weight: 600; }
   .head button { width: 40px; height: 40px; margin: -8px; display: grid; place-items: center; border-radius: 50%; }
@@ -345,7 +365,7 @@ const STYLE = `
   .hero { grid-column: 1 / -1; display: block; width: 100%; padding: 17px 16px 15px; }
   .hero .top { display: flex; align-items: flex-start; padding: 0 4px; }
   .hero .top > ha-icon { --mdc-icon-size: 20px; }
-  .hero .status { font-size: 15px; font-weight: 600; color: color-mix(in srgb, var(--rewe-red) 78%, var(--primary-text-color)); }
+  .hero .status { font-size: 15px; font-weight: 600; color: color-mix(in srgb, var(--rewe-accent) var(--ink, 78%), var(--primary-text-color)); }
   .hero .status.calm { color: inherit; }
   .hero .big { font-size: 33px; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; font-variant-numeric: normal; }
   .hero .sub { font-size: 14px; line-height: 1.4; }
@@ -355,10 +375,10 @@ const STYLE = `
     width: 30px; height: 30px; margin: 4px 0; border-radius: 50%; display: grid; place-items: center; --mdc-icon-size: 17px;
     background: color-mix(in srgb, var(--primary-text-color) 11%, transparent); color: var(--secondary-text-color);
   }
-  .step.done .dot { background: var(--rewe-red); color: #fff; }
+  .step.done .dot { background: var(--rewe-accent); color: var(--on, #fff); }
   .step.now .dot {
     width: 38px; height: 38px; margin: 0; --mdc-icon-size: 22px;
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rewe-red) 22%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rewe-accent) 22%, transparent);
   }
   .step.now { font-weight: 600; }
   .step:not(.now) { color: var(--secondary-text-color); }
@@ -369,7 +389,14 @@ const STYLE = `
   }
   .step.now + .step::before { left: calc(-50% + 27px); }
   .step.now::before { right: calc(50% + 27px); }
-  .step.done::before { background: var(--rewe-red) !important; }
+  .step.done::before { background: var(--rewe-accent) !important; }
+
+  /* Einfarbig: zarte Flächen in der gewählten Farbe, nur der aktuelle Schritt ist kräftig. */
+  .single .info .circle, .single .step.done:not(.now) .dot {
+    background: color-mix(in srgb, var(--rewe-accent) 16%, transparent);
+    color: color-mix(in srgb, var(--rewe-accent) var(--ink, 82%), var(--primary-text-color));
+  }
+  .single .action ha-icon { color: color-mix(in srgb, var(--rewe-accent) var(--ink, 82%), var(--primary-text-color)); }
 
   .info { display: flex; align-items: center; gap: 9px; min-height: 66px; padding: 8px 6px 8px 10px; }
   .info .circle { width: 38px; height: 38px; --mdc-icon-size: 20px; }
@@ -431,9 +458,31 @@ class ReweLieferungCard extends HTMLElement {
     if (config.layout && !["popup", "full"].includes(config.layout)) {
       throw new Error('layout: "popup" oder "full" erwartet');
     }
-    this._config = { layout: "popup", border: true, ...config };
+    if (config.colors && !["multi", "single"].includes(config.colors)) {
+      throw new Error('colors: "multi" oder "single" erwartet');
+    }
+    if (config.color !== undefined && !parseColor(config.color)) {
+      throw new Error('color: "#rrggbb" oder [r, g, b] erwartet');
+    }
+    this._config = { layout: "popup", border: true, colors: "multi", ...config };
+    this._applyColor();
     if (this._config.layout === "full" && this._dialog.open) this._dialog.close();
     this._update();
+  }
+
+  _applyColor() {
+    if (this._config.colors !== "single") {
+      this.style.removeProperty("--rewe-accent");
+      this.style.removeProperty("--on");
+      this.style.removeProperty("--ink");
+      return;
+    }
+    const [red, green, blue] = parseColor(this._config.color) || DEFAULT_COLOR;
+    // Auf hellen Farben sind dunkle Symbole besser zu erkennen als weiße.
+    const bright = (red * 299 + green * 587 + blue * 114) / 1000 > 165;
+    this.style.setProperty("--rewe-accent", `rgb(${red}, ${green}, ${blue})`);
+    this.style.setProperty("--on", bright ? "#1c1c1e" : "#fff");
+    this.style.setProperty("--ink", bright ? "55%" : "82%");
   }
 
   set hass(hass) {
@@ -524,7 +573,9 @@ class ReweLieferungCard extends HTMLElement {
     const t = textsFor(this._hass);
     const stateObj = this._hass.states[this._entityId];
     const full = this._config.layout === "full";
-    const classes = `outer ${full ? "full" : "tile"}${this._config.border === false ? " plain" : ""}`;
+    const single = this._config.colors === "single";
+    const classes = `outer ${full ? "full" : "tile"}${this._config.border === false ? " plain" : ""}${single ? " single" : ""}`;
+    this._dialog.className = single ? "single" : "";
     if (this._card.className !== classes) this._card.className = classes;
 
     if (!stateObj) {
@@ -551,7 +602,7 @@ class ReweLieferungCard extends HTMLElement {
     return `
       <button class="compact" data-do="open" aria-haspopup="dialog" title="${escapeHtml(t.details)}">
         <div class="row">
-          <div class="circle ${m.active ? "" : "off"}" ${m.active ? 'style="--c:var(--rewe-red)"' : ""}>${icon("truck-delivery")}</div>
+          <div class="circle ${m.active ? "" : "off"}" ${m.active ? 'style="--c:var(--rewe-accent)"' : ""}>${icon("truck-delivery")}</div>
           <div class="grow">
             <div class="status">${escapeHtml(m.status)}</div>
             <div class="muted">${escapeHtml(m.short || m.sub)}</div>
@@ -580,7 +631,7 @@ class ReweLieferungCard extends HTMLElement {
     const actions = [
       m.tip &&
         `<button class="surface action" data-do="tip" style="--c:${COLORS.teal}" ${m.tip.url ? "" : "disabled"}>${icon("hand-coin")}${escapeHtml(m.tip.url ? t.tip : t.cashOnly)}</button>`,
-      `<button class="surface action" data-do="shop" style="--c:var(--rewe-red)">${icon("cart")}${escapeHtml(t.shop)}</button>`,
+      `<button class="surface action" data-do="shop" style="--c:var(--rewe-accent)">${icon("cart")}${escapeHtml(t.shop)}</button>`,
       `<button class="surface action ${this._busy ? "busy" : ""}" data-do="refresh" style="--c:${COLORS.blue}">${icon("refresh")}${escapeHtml(t.refresh)}</button>`,
     ].filter(Boolean);
     return `
@@ -721,6 +772,7 @@ class ReweLieferungCardEditor extends HTMLElement {
         const config = { ...ev.detail.value };
         if (!config.entity) delete config.entity;
         if (!config.tap_action) delete config.tap_action;
+        if (config.colors !== "single") delete config.color;
         this.dispatchEvent(
           new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true })
         );
@@ -742,13 +794,33 @@ class ReweLieferungCardEditor extends HTMLElement {
         },
       },
       { name: "border", selector: { boolean: {} } },
+      {
+        name: "colors",
+        required: true,
+        selector: {
+          select: {
+            mode: "list",
+            options: [
+              { value: "multi", label: t.multi },
+              { value: "single", label: t.single },
+            ],
+          },
+        },
+      },
+      ...(this._config.colors === "single" ? [{ name: "color", selector: { color_rgb: {} } }] : []),
       { name: "entity", selector: { entity: { integration: PLATFORM, domain: "sensor" } } },
       ...(this._config.layout === "full"
         ? []
         : [{ name: "tap_action", selector: { ui_action: {} } }]),
     ];
     this._form.hass = this._hass;
-    this._form.data = { layout: "popup", border: true, ...this._config };
+    this._form.data = {
+      layout: "popup",
+      border: true,
+      colors: "multi",
+      ...this._config,
+      color: parseColor(this._config.color) || DEFAULT_COLOR,
+    };
   }
 }
 

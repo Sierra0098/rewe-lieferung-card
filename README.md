@@ -29,6 +29,8 @@ Alles lässt sich im Karten-Editor einstellen. Den Sensor findet die Karte selbs
 | --- | --- | --- | --- |
 | `layout` | `popup`, `full` | `popup` | Klein als Kachel, oder groß mit allen Details |
 | `border` | `true`, `false` | `true` | Äußerer Rand mit Hintergrund |
+| `colors` | `multi`, `single` | `multi` | Bunt oder einfarbig |
+| `color` | `"#rrggbb"` oder `[r, g, b]` | `"#5b6bd6"` | Farbe bei `single` |
 | `tap_action` | Aktion | eingebautes Popup | Was ein Tipp auf die kleine Kachel öffnet |
 | `entity` | Sensor | automatisch | Status-Sensor der Integration |
 
@@ -68,8 +70,18 @@ tap_action:
 
 ### Farben
 
-Farben, Schrift und Rahmen kommen aus deinem Theme. Im Theme lassen sich zusätzlich setzen:
-`rewe-status-color`, `rewe-tile-background` und `rewe-popup-background`.
+Die Karte ist bunt oder einfarbig. Die Farbe für einfarbig wählst du im Editor oder in YAML:
+
+```yaml
+type: custom:rewe-lieferung-card
+colors: single
+color: "#00897b"
+```
+
+![Einfarbige Karte](docs/einfarbig.png)
+
+Hintergrund, Schrift und Rahmen kommen aus deinem Theme. Im Theme lassen sich zusätzlich setzen:
+`rewe-status-color` (Rot der bunten Karte), `rewe-tile-background` und `rewe-popup-background`.
 
 ## Entwicklung
 
