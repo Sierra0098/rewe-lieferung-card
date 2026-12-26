@@ -49,7 +49,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     customElements.define("ha-card", class extends HTMLElement {
       constructor() {
         super();
-        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;box-sizing:border-box;background:var(--ha-card-background,var(--card-background-color));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color));box-shadow:var(--ha-card-box-shadow,none);border-radius:12px;position:relative}</style><slot></slot>`;
+        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;box-sizing:border-box;background:var(--ha-card-background,var(--card-background-color));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color));box-shadow:var(--ha-card-box-shadow,none);border-radius:12px;position:relative}:host::before{content:"";position:absolute;inset:0}</style><slot></slot>`;
       }
     });
     customElements.define("ha-icon", class extends HTMLElement {
@@ -165,8 +165,8 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   for (const layout of ["popup", "full"]) {
     page = await open(browser, "unterwegs", { config: { layout, border: false } });
     await page.shot(`ohne-rand-${layout}`);
-    const css = await page.evaluate(() => { const c = getComputedStyle(window.card.shadowRoot.querySelector("ha-card")); return [c.borderTopWidth, c.backgroundColor]; });
-    assert.deepEqual(css, ["0px", "rgba(0, 0, 0, 0)"]);
+    const css = await page.evaluate(() => { const c = getComputedStyle(window.card.shadowRoot.querySelector("ha-card")); return [c.borderTopWidth, c.backgroundColor, getComputedStyle(window.card.shadowRoot.querySelector("ha-card"), "::before").display]; });
+    assert.deepEqual(css, ["0px", "rgba(0, 0, 0, 0)", "none"]);
     await done(page);
   }
 

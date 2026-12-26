@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -71,7 +71,7 @@ const TEXTS = {
       popup: "Klein: Kachel für die Übersicht",
       full: "Groß: alle Details, auch für ein eigenes Popup",
       border: "Äußeren Rand anzeigen",
-      tap_action: "Beim Antippen (leer = eingebautes Popup)",
+      tap_action: "Beim Antippen (Standard = eingebautes Popup)",
     },
   },
   en: {
@@ -123,7 +123,7 @@ const TEXTS = {
       popup: "Small: tile for the overview",
       full: "Large: all details, also for your own popup",
       border: "Show outer border",
-      tap_action: "When tapped (empty = built-in popup)",
+      tap_action: "When tapped (default = built-in popup)",
     },
   },
 };
@@ -324,6 +324,9 @@ const STYLE = `
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 
+  /* Home Assistant zeichnet Unschärfe und Glanz der Karte über ::before. */
+  ha-card.outer.plain::before { display: none; }
+
   .compact { display: block; width: 100%; padding: 13px 16px 13px 13px; border-radius: inherit; }
   .plain .compact { padding: 4px 0; }
   .plain .surface { -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none); backdrop-filter: var(--ha-card-backdrop-filter, none); }
@@ -344,7 +347,7 @@ const STYLE = `
   .hero .top > ha-icon { --mdc-icon-size: 20px; }
   .hero .status { font-size: 15px; font-weight: 600; color: color-mix(in srgb, var(--rewe-red) 78%, var(--primary-text-color)); }
   .hero .status.calm { color: inherit; }
-  .hero .big { font-size: 33px; font-weight: 650; letter-spacing: -.035em; line-height: 1.2; }
+  .hero .big { font-size: 33px; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; font-variant-numeric: normal; }
   .hero .sub { font-size: 14px; line-height: 1.4; }
   .steps { display: flex; margin-top: 16px; }
   .step { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; }
@@ -650,7 +653,8 @@ class ReweLieferungCard extends HTMLElement {
 
   /** Eingebautes Popup, oder die eingestellte Aktion, z. B. ein eigenes Popup (#…). */
   _open() {
-    if (this._config.tap_action) {
+    const action = this._config.tap_action?.action;
+    if (action && action !== "default") {
       this.dispatchEvent(
         new CustomEvent("hass-action", {
           bubbles: true,
