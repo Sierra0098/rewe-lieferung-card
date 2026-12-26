@@ -40,6 +40,7 @@ const THEMES = {
 
 async function open(browser, name, { config = {}, theme = "hell", language = "de", width = 393 } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 852 }, deviceScaleFactor: 2, timezoneId: "Europe/Berlin", locale: "de-DE" });
+  page.setDefaultTimeout(5000);
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
   await page.clock.setFixedTime(NOW);
@@ -49,7 +50,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     customElements.define("ha-card", class extends HTMLElement {
       constructor() {
         super();
-        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;box-sizing:border-box;background:var(--ha-card-background,var(--card-background-color));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color));box-shadow:var(--ha-card-box-shadow,none);border-radius:12px;position:relative}:host::before{content:"";position:absolute;inset:0}</style><slot></slot>`;
+        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;box-sizing:border-box;background:var(--ha-card-background,var(--card-background-color));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color));box-shadow:var(--ha-card-box-shadow,none);border-radius:12px;position:relative}:host::before{content:"";position:absolute;inset:0;pointer-events:none}</style><slot></slot>`;
       }
     });
     customElements.define("ha-icon", class extends HTMLElement {
