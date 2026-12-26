@@ -130,6 +130,8 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   // Kachel, eingebautes Popup, Links und Aktualisieren
   let page = await open(browser, "unterwegs", {});
   await page.shot("kachel");
+  const logo = await page.evaluate(() => { const r = (q) => window.card.shadowRoot.querySelector(q).getBoundingClientRect(); const [l, c] = [r(".compact .logo"), r(".compact .circle")]; return l.width > 25 && l.left > c.left && l.right < c.right && l.height < c.height; });
+  assert.ok(logo, "REWE-Logo fehlt oder ragt aus dem Kreis");
   await page.click("button.compact");
   await page.waitForTimeout(250);
   await page.shot("popup");

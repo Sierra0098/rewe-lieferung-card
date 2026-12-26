@@ -124,5 +124,6 @@ Auf GitHub laufen sie bei jeder Änderung automatisch.
 
 ## Hinweis
 
-Inoffizielles Projekt, keine Verbindung zu REWE. „REWE“ ist eine Marke der REWE Group.
+Inoffizielles Projekt, keine Verbindung zu REWE. „REWE“ und das REWE-Logo sind Marken der
+REWE Group. Der Schriftzug stammt aus [Simple Icons](https://simpleicons.org).
 Lizenz: MIT

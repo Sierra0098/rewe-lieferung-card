@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -335,6 +335,7 @@ const STYLE = `
     flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
     background: var(--c); color: var(--on, #fff); --mdc-icon-size: 22px;
   }
+  .logo { display: block; width: 34px; fill: currentColor; }
   .off { --c: var(--disabled-color, #8a8d99); --on: #fff; }
 
   /* Äußerer Rahmen: an- und abschaltbar */
@@ -433,6 +434,10 @@ const STYLE = `
   }
   @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
 `;
+
+// REWE-Schriftzug aus Simple Icons (CC0), auf den Text zugeschnitten. Marke der REWE Group.
+const LOGO =
+  '<svg class="logo" viewBox="0 8.6 24 6.8" role="img" aria-label="REWE"><path d="M16.597 12.45h.025l.579-3.166c.066-.36.214-.488.63-.488h.58c.307 0 .481.118.481.395 0 .064-.009.135-.026.216l-1.278 5.285c-.078.357-.195.512-.635.512h-.696c-.396 0-.51-.138-.598-.495l-.799-3.449h-.015l-.807 3.455c-.081.363-.195.49-.588.49h-.697c-.449 0-.56-.145-.642-.497l-1.269-5.3c-.016-.082-.036-.153-.036-.216 0-.278.18-.396.49-.396h.69c.417 0 .57.126.635.488l.575 3.167h.015l.738-3.167c.085-.362.233-.488.63-.488h.653c.391 0 .543.126.63.488l.735 3.167zM.498 15.205c-.349 0-.498-.144-.498-.496V9.3c0-.355.15-.503.498-.503h1.835c1.984 0 2.736.747 2.736 2.02 0 .776-.42 1.425-1.35 1.75l1.467 2.025c.089.124.125.22.125.306 0 .205-.24.307-.508.307H3.72c-.32 0-.444-.126-.669-.49l-1.206-1.931h-.019v1.926c0 .353-.15.495-.51.495H.498zm19.479 0c-.35 0-.485-.127-.485-.478V9.285c0-.362.136-.49.485-.49h3.251c.356 0 .486.127.486.489v.462c0 .347-.13.478-.486.478h-1.867v1.061h1.583c.358 0 .484.13.484.49v.426c0 .348-.126.477-.485.477H21.36v1.095h2.143c.363 0 .497.133.497.49v.463c0 .351-.134.478-.497.478h-3.526zm-13.411 0c-.351 0-.498-.144-.498-.496V9.3c0-.355.147-.503.498-.503h3.211c.354 0 .504.149.504.503v.429c0 .347-.15.496-.504.496H7.928v1.06H9.49c.36 0 .511.146.511.507v.388c0 .35-.15.499-.51.499H7.927v1.094h2.131c.356 0 .51.146.51.512v.423c0 .352-.154.495-.51.495H6.566zM2.351 11.68c.557 0 .793-.234.793-.743s-.236-.745-.793-.745h-.526v1.488h.526Z"/></svg>';
 
 // Home Assistant meldet eigene Seitenwechsel als location-changed, der Browser die übrigen.
 const LINK_EVENTS = ["location-changed", "popstate", "hashchange"];
@@ -617,7 +622,7 @@ class ReweLieferungCard extends HTMLElement {
     return `
       <button class="compact" data-do="open" aria-haspopup="dialog" title="${escapeHtml(t.details)}">
         <div class="row">
-          <div class="circle ${m.active ? "" : "off"}" ${m.active ? 'style="--c:var(--rewe-accent)"' : ""}>${icon("truck-delivery")}</div>
+          <div class="circle ${m.active ? "" : "off"}" ${m.active ? 'style="--c:var(--rewe-accent)"' : ""}>${LOGO}</div>
           <div class="grow">
             <div class="status">${escapeHtml(m.status)}</div>
             <div class="muted">${escapeHtml(m.short || m.sub)}</div>
