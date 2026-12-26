@@ -326,6 +326,7 @@ const STYLE = `
 
   .compact { display: block; width: 100%; padding: 13px 16px 13px 13px; border-radius: inherit; }
   .plain .compact { padding: 4px 0; }
+  .plain .surface { -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none); backdrop-filter: var(--ha-card-backdrop-filter, none); }
   .row { display: flex; align-items: center; gap: 12px; }
   .grow { flex: 1; min-width: 0; }
   .compact .status { font-size: 16px; font-weight: 600; line-height: 1.3; }
@@ -392,7 +393,7 @@ const STYLE = `
     -webkit-backdrop-filter: blur(24px) saturate(1.2); backdrop-filter: blur(24px) saturate(1.2);
     box-shadow: 0 12px 48px rgba(0, 0, 0, .3); font-family: inherit;
   }
-  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog::backdrop { background: rgba(0, 0, 0, .22); }
   dialog[open] { animation: rise .18s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
   @media (max-width: 500px) {

@@ -49,7 +49,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     customElements.define("ha-card", class extends HTMLElement {
       constructor() {
         super();
-        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;box-sizing:border-box;background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--divider-color);border-radius:12px;position:relative}</style><slot></slot>`;
+        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;box-sizing:border-box;background:var(--ha-card-background,var(--card-background-color));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color));box-shadow:var(--ha-card-box-shadow,none);border-radius:12px;position:relative}</style><slot></slot>`;
       }
     });
     customElements.define("ha-icon", class extends HTMLElement {
