@@ -184,7 +184,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   await go("#rewe-karte");
   assert.equal(await isOpen(), true);
   // Neuaufbau der Karte durch Home Assistant
-  await page.evaluate(() => { const root = window.card.parentNode; window.card.remove(); root.append(window.card); });
+  await page.evaluate(() => { const root = window.card.parentNode; window.card.remove(); root.append(window.card); window.card._syncLink(); });
   await page.waitForTimeout(80);
   assert.equal(await isOpen(), true);
   await go("#anderes");

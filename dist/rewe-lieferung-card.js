@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -761,6 +761,8 @@ class ReweLieferungCard extends HTMLElement {
   }
 
   _onClose() {
+    // Das Ereignis kommt verzögert: Nach einem Neuaufbau kann das Popup schon wieder offen sein.
+    if (this._dialog.open) return;
     if (this._byLink && this._linkActive) {
       this._byLink = false;
       history.replaceState(history.state, "", location.pathname + location.search);
