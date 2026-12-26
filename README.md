@@ -32,6 +32,7 @@ Alles lässt sich im Karten-Editor einstellen. Den Sensor findet die Karte selbs
 | `colors` | `multi`, `single` | `multi` | Bunt oder einfarbig |
 | `color` | `"#rrggbb"` oder `[r, g, b]` | `"#5b6bd6"` | Farbe bei `single` |
 | `tap_action` | Aktion | eingebautes Popup | Was ein Tipp auf die kleine Kachel öffnet |
+| `hash` | `"#name"` | leer | Link, der das eingebaute Popup öffnet |
 | `entity` | Sensor | automatisch | Status-Sensor der Integration |
 
 ### Klein in der Übersicht
@@ -67,6 +68,28 @@ tap_action:
   action: navigate
   navigation_path: "#rewe"
 ```
+
+### Eingebautes Popup über einen Link öffnen
+
+Mit `hash` bekommt das eingebaute Popup einen Link. Jede andere Karte auf derselben Ansicht kann
+es dann öffnen. Die kleine Kachel muss dafür auf der Ansicht sichtbar sein.
+
+```yaml
+type: custom:rewe-lieferung-card
+hash: "#rewe-karte"
+```
+
+```yaml
+type: button
+name: REWE
+icon: mdi:truck-delivery
+tap_action:
+  action: navigate
+  navigation_path: "#rewe-karte"
+```
+
+Jedes Popup braucht einen eigenen Namen, `#rewe-karte` darf also nicht schon ein Popup von
+Bubble Card sein.
 
 ### Farben
 

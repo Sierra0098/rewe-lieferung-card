@@ -44,6 +44,9 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
   await page.clock.setFixedTime(NOW);
+  // Eine echte Adresse, weil about:blank kein history.replaceState mit Pfad erlaubt.
+  await page.route("http://ha.test/**", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await page.goto("http://ha.test/dashboard/start");
   await page.setContent(`<meta charset="utf-8"><style>:root{${THEMES[theme]}}body{margin:0;padding:14px;font-family:Inter,Roboto,sans-serif;background:var(--primary-background-color)}</style><div id="root"></div>`);
   await page.evaluate((mdi) => {
     // Nachbau der Regeln, die ha-card in Home Assistant mitbringt.
@@ -55,6 +58,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     });
     customElements.define("ha-icon", class extends HTMLElement {
       connectedCallback() {
+        if (this.shadowRoot) return;
         const key = "mdi" + this.getAttribute("icon").slice(4).split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
         this.attachShadow({ mode: "open" }).innerHTML = `<svg viewBox="0 0 24 24" style="display:block;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px)"><path fill="currentColor" d="${mdi[key] || ""}"/></svg>`;
         if (!mdi[key]) window.missingIcon = key;
@@ -160,6 +164,35 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   await page.click("button.compact");
   assert.equal(await page.evaluate(() => window.action.config.tap_action.navigation_path), "#rewe");
   assert.equal(await page.evaluate(() => window.card.shadowRoot.querySelector("dialog").open), false);
+  await done(page);
+
+  // Link öffnet das eingebaute Popup, auch wenn die Kachel selbst etwas anderes öffnet.
+  page = await open(browser, "unterwegs", { config: { hash: "#rewe-karte", tap_action: { action: "navigate", navigation_path: "#rewe" } } });
+  const isOpen = () => page.evaluate(() => window.card.shadowRoot.querySelector("dialog").open);
+  const go = async (hash) => {
+    await page.evaluate((hash) => { location.hash = hash; }, hash);
+    await page.waitForTimeout(80);
+  };
+  await go("#anderes");
+  assert.equal(await isOpen(), false);
+  await go("#rewe-karte");
+  assert.equal(await isOpen(), true);
+  assert.ok((await page.evaluate(() => window.card.shadowRoot.querySelector("dialog").innerText)).includes("Erwartete Ankunft"));
+  await page.click("dialog [data-do=close]");
+  await page.waitForTimeout(80);
+  assert.deepEqual([await isOpen(), await page.evaluate(() => location.hash)], [false, ""]);
+  await go("#rewe-karte");
+  assert.equal(await isOpen(), true);
+  // Neuaufbau der Karte durch Home Assistant
+  await page.evaluate(() => { const root = window.card.parentNode; window.card.remove(); root.append(window.card); });
+  await page.waitForTimeout(80);
+  assert.equal(await isOpen(), true);
+  await go("#anderes");
+  assert.equal(await isOpen(), false);
+  // In einem verborgenen Bereich bleibt es zu, sonst wäre die Seite gesperrt.
+  await page.evaluate(() => { document.getElementById("root").style.display = "none"; });
+  await go("#rewe-karte");
+  assert.equal(await isOpen(), false);
   await done(page);
 
   // Einfarbig: überall dieselbe Farbe, auch im Popup; helle Farben bekommen dunkle Symbole.

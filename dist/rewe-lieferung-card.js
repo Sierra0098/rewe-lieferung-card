@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -88,6 +88,7 @@ const TEXTS = {
       single: "Einfarbig",
       color: "Farbe",
       tap_action: "Beim Antippen (Standard = eingebautes Popup)",
+      hash: "Link zum eingebauten Popup, z. B. #rewe-karte",
     },
   },
   en: {
@@ -144,6 +145,7 @@ const TEXTS = {
       single: "Single color",
       color: "Color",
       tap_action: "When tapped (default = built-in popup)",
+      hash: "Link to the built-in popup, e.g. #rewe-card",
     },
   },
 };
@@ -432,6 +434,9 @@ const STYLE = `
   @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
 `;
 
+// Home Assistant meldet eigene Seitenwechsel als location-changed, der Browser die übrigen.
+const LINK_EVENTS = ["location-changed", "popstate", "hashchange"];
+
 class ReweLieferungCard extends HTMLElement {
   static getConfigElement() {
     return document.createElement(EDITOR);
@@ -448,7 +453,8 @@ class ReweLieferungCard extends HTMLElement {
     this._card = this.shadowRoot.querySelector("ha-card");
     this._dialog = this.shadowRoot.querySelector("dialog");
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
-    this._dialog.addEventListener("close", () => this._render());
+    this._dialog.addEventListener("close", () => this._onClose());
+    this._syncLink = this._syncLink.bind(this);
   }
 
   setConfig(config) {
@@ -463,6 +469,9 @@ class ReweLieferungCard extends HTMLElement {
     }
     if (config.color !== undefined && !parseColor(config.color)) {
       throw new Error('color: "#rrggbb" oder [r, g, b] erwartet');
+    }
+    if (config.hash && !/^#?[^\s#]+$/.test(config.hash)) {
+      throw new Error('hash: "#name" ohne Leerzeichen erwartet');
     }
     this._config = { layout: "popup", border: true, colors: "multi", ...config };
     this._applyColor();
@@ -502,10 +511,16 @@ class ReweLieferungCard extends HTMLElement {
   }
 
   connectedCallback() {
+    for (const name of LINK_EVENTS) window.addEventListener(name, this._syncLink);
     this._update();
+    // Erst nach dem Zeichnen steht fest, ob die Karte sichtbar ist.
+    requestAnimationFrame(this._syncLink);
   }
 
   disconnectedCallback() {
+    for (const name of LINK_EVENTS) window.removeEventListener(name, this._syncLink);
+    // Der Link bleibt stehen, damit das Popup nach einem Neuaufbau wieder aufgeht.
+    this._byLink = false;
     if (this._dialog.open) this._dialog.close();
     this._unsubscribe();
   }
@@ -718,7 +733,39 @@ class ReweLieferungCard extends HTMLElement {
       );
       return;
     }
+    this._show();
+  }
+
+  _show() {
     this._dialog.showModal();
+    this._render();
+  }
+
+  get _linkActive() {
+    const hash = this._config?.hash;
+    return Boolean(hash) && location.hash === `#${hash.replace(/^#/, "")}`;
+  }
+
+  /** Öffnet das eingebaute Popup, sobald sein Link in der Adresse steht, und schließt es danach. */
+  _syncLink() {
+    if (!this.isConnected || !this._hass || this._config?.layout === "full") return;
+    if (this._linkActive) {
+      // Ein unsichtbares Popup würde die ganze Seite sperren.
+      if (this._dialog.open || !this.getClientRects().length) return;
+      this._byLink = true;
+      this._show();
+    } else if (this._byLink) {
+      this._byLink = false;
+      this._dialog.close();
+    }
+  }
+
+  _onClose() {
+    if (this._byLink && this._linkActive) {
+      this._byLink = false;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: true } }));
+    }
     this._render();
   }
 
@@ -772,6 +819,7 @@ class ReweLieferungCardEditor extends HTMLElement {
         const config = { ...ev.detail.value };
         if (!config.entity) delete config.entity;
         if (!config.tap_action) delete config.tap_action;
+        if (!config.hash) delete config.hash;
         if (config.colors !== "single") delete config.color;
         this.dispatchEvent(
           new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true })
@@ -811,7 +859,10 @@ class ReweLieferungCardEditor extends HTMLElement {
       { name: "entity", selector: { entity: { integration: PLATFORM, domain: "sensor" } } },
       ...(this._config.layout === "full"
         ? []
-        : [{ name: "tap_action", selector: { ui_action: {} } }]),
+        : [
+            { name: "tap_action", selector: { ui_action: {} } },
+            { name: "hash", selector: { text: {} } },
+          ]),
     ];
     this._form.hass = this._hass;
     this._form.data = {
