@@ -1,0 +1,762 @@
+/**
+ * REWE Lieferung Card
+ * Dashboard-Karte zur Integration "REWE Lieferung" für Home Assistant.
+ * https://github.com/Sierra0098/rewe-lieferung-card
+ * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
+ */
+const VERSION = "0.1.0";
+const CARD = "rewe-lieferung-card";
+const EDITOR = "rewe-lieferung-card-editor";
+const PLATFORM = "rewe_lieferung";
+const TRACKING_URL = "https://wannkommt.rewe.de/";
+const SHOP_URL = "https://www.rewe.de/shop/";
+const APP_URL = "rewe://";
+
+const COLORS = {
+  red: "#c4282b",
+  blue: "#5b6bd6",
+  green: "#43a047",
+  orange: "#f08a1d",
+  purple: "#8e6bbf",
+  teal: "#00897b",
+};
+
+const TEXTS = {
+  de: {
+    title: "REWE Lieferung",
+    open: "Bestellt",
+    inPicking: "Wird gepackt",
+    pickingCompleted: "Gepackt",
+    inDelivery: "Unterwegs",
+    delivered: "Geliefert",
+    atHome: "Bei dir",
+    noDelivery: "Keine Lieferung geplant",
+    noDeliveryHint: "Neue Bestellungen erscheinen hier",
+    unavailable: "Nicht erreichbar",
+    unavailableHint: "Die Integration liefert gerade keine Daten",
+    lastDelivery: "Letzte Lieferung",
+    expectedArrival: "Erwartete Ankunft",
+    arrival: "Ankunft",
+    slot: "Lieferfenster",
+    date: "Lieferdatum",
+    ahead: "Vor dir",
+    aheadCount: (n) => `Noch ${n}`,
+    aheadShort: (n) => `Noch ${n} vor dir`,
+    next: "Du bist dran",
+    pending: "Noch offen",
+    clock: (t) => `${t} Uhr`,
+    since: {
+      open: "Bestellt",
+      inPicking: "Packen seit",
+      pickingCompleted: "Gepackt",
+      inDelivery: "Losgefahren",
+      delivered: "Geliefert",
+    },
+    today: "Heute",
+    tomorrow: "Morgen",
+    yesterday: "Gestern",
+    daysAgo: (n) => `vor ${n} Tagen`,
+    tip: "Trinkgeld",
+    cashOnly: "Nur bar",
+    shop: "REWE",
+    refresh: "Aktualisieren",
+    updated: (t) => `Zuletzt aktualisiert: ${t}`,
+    track: "Verfolgung bei REWE öffnen",
+    close: "Schließen",
+    details: "Details öffnen",
+    missing: "Kein REWE-Sensor gefunden. Bitte die Integration „REWE Lieferung“ einrichten.",
+    editor: {
+      entity: "Status-Sensor (leer = automatisch)",
+      layout: "Darstellung",
+      popup: "Klein: Kachel für die Übersicht",
+      full: "Groß: alle Details, auch für ein eigenes Popup",
+      border: "Äußeren Rand anzeigen",
+      tap_action: "Beim Antippen (leer = eingebautes Popup)",
+    },
+  },
+  en: {
+    title: "REWE delivery",
+    open: "Ordered",
+    inPicking: "Being packed",
+    pickingCompleted: "Packed",
+    inDelivery: "On its way",
+    delivered: "Delivered",
+    atHome: "With you",
+    noDelivery: "No delivery planned",
+    noDeliveryHint: "New orders will show up here",
+    unavailable: "Unavailable",
+    unavailableHint: "The integration is not providing data right now",
+    lastDelivery: "Last delivery",
+    expectedArrival: "Expected arrival",
+    arrival: "Arrival",
+    slot: "Time slot",
+    date: "Delivery date",
+    ahead: "Ahead of you",
+    aheadCount: (n) => `${n} more`,
+    aheadShort: (n) => `${n} ahead of you`,
+    next: "You are next",
+    pending: "Not yet known",
+    clock: (t) => t,
+    since: {
+      open: "Ordered",
+      inPicking: "Packing since",
+      pickingCompleted: "Packed",
+      inDelivery: "Departed",
+      delivered: "Delivered",
+    },
+    today: "Today",
+    tomorrow: "Tomorrow",
+    yesterday: "Yesterday",
+    daysAgo: (n) => `${n} days ago`,
+    tip: "Tip",
+    cashOnly: "Cash only",
+    shop: "REWE",
+    refresh: "Refresh",
+    updated: (t) => `Last updated: ${t}`,
+    track: "Open REWE tracking",
+    close: "Close",
+    details: "Open details",
+    missing: "No REWE sensor found. Please set up the “REWE Lieferung” integration.",
+    editor: {
+      entity: "Status sensor (empty = automatic)",
+      layout: "Layout",
+      popup: "Small: tile for the overview",
+      full: "Large: all details, also for your own popup",
+      border: "Show outer border",
+      tap_action: "When tapped (empty = built-in popup)",
+    },
+  },
+};
+
+const STEP_INDEX = { open: 0, inPicking: 1, pickingCompleted: 1, inDelivery: 2, delivered: 3 };
+
+const textsFor = (hass) => TEXTS[(hass?.language || "de").startsWith("de") ? "de" : "en"];
+
+const escapeHtml = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+
+const icon = (name) => `<ha-icon icon="mdi:${name}"></ha-icon>`;
+
+const parseDate = (value) => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+const dayDiff = (date, now = new Date()) =>
+  Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+
+/** Sucht den Status-Sensor der Integration, unabhängig von seinem Namen. */
+function findEntity(hass) {
+  const own = Object.values(hass?.entities || {})
+    .filter((e) => e.platform === PLATFORM)
+    .map((e) => e.entity_id);
+  return (
+    own.find((id) => hass.states[id]?.attributes.poll_interval_s !== undefined) ||
+    own.find((id) => id.endsWith("_status"))
+  );
+}
+
+/** Übersetzt den Sensor in genau das, was die Karte anzeigt. */
+function buildModel(hass, stateObj) {
+  const t = textsFor(hass);
+  const lang = hass.locale?.language || hass.language || "de";
+  const timeZone = hass.locale?.time_zone === "server" ? hass.config?.time_zone : undefined;
+  const time = (d) => d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", timeZone });
+  const range = (a, b) => (a && b ? `${time(a)}–${time(b)}` : null);
+  const shortDate = (d) => d.toLocaleDateString(lang, { day: "numeric", month: "long", timeZone });
+  const weekday = (d) => d.toLocaleDateString(lang, { weekday: "long", timeZone });
+  const relative = (d) => {
+    const diff = dayDiff(d);
+    if (diff === 0) return t.today;
+    if (diff === 1) return t.tomorrow;
+    if (diff === -1) return t.yesterday;
+    return diff < 0 ? t.daysAgo(-diff) : weekday(d);
+  };
+
+  // Mitten im Satz klein: "Lieferfenster · heute", Wochentage bleiben groß.
+  const inline = (d) => (Math.abs(dayDiff(d)) <= 1 ? relative(d).toLowerCase() : relative(d));
+
+  if (["unavailable", "unknown"].includes(stateObj.state)) {
+    return { active: false, status: t.unavailable, big: null, sub: t.unavailableHint, tiles: [] };
+  }
+
+  const a = stateObj.attributes;
+  const status = a.order_status;
+  if (!status) {
+    return { active: false, status: t.noDelivery, big: null, sub: t.noDeliveryHint, tiles: [] };
+  }
+
+  const slotStart = parseDate(a.time_slot_start);
+  const since = parseDate(a.status_since);
+  const slot = range(slotStart, parseDate(a.time_slot_end));
+  const eta = range(parseDate(a.expected_arrival_start), parseDate(a.expected_arrival_end));
+  const delivered = status === "delivered";
+  const justDelivered = delivered && since && dayDiff(since) === 0;
+  const tippable = delivered || status === "inDelivery";
+  const cashOnly = String(a.tipping_method || "").startsWith("CASH_ONLY");
+  const tracking = a.order_id ? TRACKING_URL + encodeURIComponent(a.order_id) : null;
+  const directTip = /^https:\/\//.test(a.tipping_url || "") ? a.tipping_url : null;
+
+  const slotTile = { color: "blue", icon: "calendar-clock", value: slot || t.pending, label: t.slot };
+  const model = {
+    tracking,
+    tip: tippable && tracking ? { url: cashOnly ? null : directTip || `${tracking}/trinkgeld` } : null,
+  };
+
+  // Keine Lieferung geplant: die letzte Bestellung zeigen.
+  if (a.upcoming === false && !justDelivered) {
+    const day = slotStart || since;
+    return {
+      ...model,
+      active: false,
+      status: t.noDelivery,
+      big: day ? shortDate(day) : null,
+      sub: day ? `${t.lastDelivery} · ${inline(day)}` : t.lastDelivery,
+      short: day ? `${t.lastDelivery} · ${shortDate(day)}` : t.lastDelivery,
+      tiles: [
+        slotTile,
+        {
+          color: "green",
+          icon: "home-import-outline",
+          value: since ? t.clock(time(since)) : t.pending,
+          label: t.since[status] || t.delivered,
+        },
+      ],
+    };
+  }
+
+  // "Gleich da" und "Am Haus angekommen" liefert die Integration als Sensorwert.
+  const label = status === "inDelivery" ? stateObj.state : t[status] || stateObj.state;
+  const known = TEXTS.de.inDelivery === label ? t.inDelivery : label;
+  const step = STEP_INDEX[status] ?? 0;
+  const ahead = a.customers_before;
+  const aheadNumber = Number(ahead);
+  const hasAhead = ahead !== undefined && ahead !== null && !Number.isNaN(aheadNumber);
+
+  const sinceDay = since && dayDiff(since) !== 0 ? ` · ${inline(since)}` : "";
+  const sinceTile = {
+    color: "purple",
+    icon: "history",
+    value: since ? t.clock(time(since)) : t.pending,
+    label: (t.since[status] || "") + sinceDay,
+  };
+  const dateTile = {
+    color: "red",
+    icon: "calendar",
+    value: slotStart ? relative(slotStart) : t.pending,
+    label: slotStart ? shortDate(slotStart) : t.date,
+  };
+
+  if (delivered) {
+    return {
+      ...model,
+      active: true,
+      status: t.delivered,
+      big: since ? t.clock(time(since)) : slot,
+      sub: since ? relative(since) : t.slot,
+      short: since ? relative(since) : t.slot,
+      step,
+      tiles: [slotTile, dateTile],
+    };
+  }
+
+  return {
+    ...model,
+    active: true,
+    status: known,
+    big: eta || slot || t.pending,
+    sub: eta ? t.expectedArrival : `${t.slot}${slotStart ? ` · ${inline(slotStart)}` : ""}`,
+    short: hasAhead
+      ? aheadNumber > 0
+        ? t.aheadShort(aheadNumber)
+        : t.next
+      : slotStart
+        ? relative(slotStart)
+        : t.slot,
+    step,
+    packing: status === "inPicking",
+    tiles: [
+      eta ? slotTile : { color: "green", icon: "clock-fast", value: t.pending, label: t.arrival },
+      {
+        color: "orange",
+        icon: "account-multiple",
+        value: hasAhead ? (aheadNumber > 0 ? t.aheadCount(aheadNumber) : t.next) : t.pending,
+        label: t.ahead,
+      },
+      dateTile,
+      sinceTile,
+    ],
+  };
+}
+
+const STYLE = `
+  :host { display: block; --rewe-red: var(--rewe-status-color, ${COLORS.red}); }
+  * { box-sizing: border-box; }
+  ha-card, dialog { font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
+  button {
+    font: inherit; color: inherit; text-align: inherit; border: 0; margin: 0; padding: 0;
+    background: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  ha-icon { display: flex; }
+  .muted { color: var(--secondary-text-color); }
+  .surface {
+    background: var(--rewe-tile-background, var(--ha-card-background, var(--card-background-color, #fff)));
+    border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+    box-shadow: var(--ha-card-box-shadow, none);
+    border-radius: 24px;
+  }
+  .circle {
+    flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--c); color: #fff; --mdc-icon-size: 22px;
+  }
+  .off { --c: var(--disabled-color, #8a8d99); }
+
+  /* Äußerer Rahmen: an- und abschaltbar */
+  ha-card.outer { border-radius: 30px; overflow: visible; }
+  ha-card.outer.full { padding: 16px 12px 14px; background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color, #fff)) 45%, transparent); }
+  ha-card.outer.tile { border-radius: 26px; }
+  ha-card.outer.plain {
+    background: none; border: none; box-shadow: none; border-radius: 0; padding: 0;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+
+  .compact { display: block; width: 100%; padding: 13px 16px 13px 13px; border-radius: inherit; }
+  .plain .compact { padding: 4px 0; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+  .compact .status { font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .compact .muted { font-size: 13px; line-height: 1.35; }
+  .compact .big { font-size: 19px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
+  .bar { display: flex; gap: 5px; margin-top: 12px; }
+  .bar i { flex: 1; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 13%, transparent); }
+  .bar i.done { background: var(--rewe-red); }
+
+  .head { display: flex; align-items: center; padding: 0 6px 0 8px; margin-bottom: 14px; font-size: 16px; font-weight: 600; }
+  .head button { width: 40px; height: 40px; margin: -8px; display: grid; place-items: center; border-radius: 50%; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .hero { grid-column: 1 / -1; display: block; width: 100%; padding: 17px 16px 15px; }
+  .hero .top { display: flex; align-items: flex-start; padding: 0 4px; }
+  .hero .top > ha-icon { --mdc-icon-size: 20px; }
+  .hero .status { font-size: 15px; font-weight: 600; color: color-mix(in srgb, var(--rewe-red) 78%, var(--primary-text-color)); }
+  .hero .status.calm { color: inherit; }
+  .hero .big { font-size: 33px; font-weight: 650; letter-spacing: -.035em; line-height: 1.2; }
+  .hero .sub { font-size: 14px; line-height: 1.4; }
+  .steps { display: flex; margin-top: 16px; }
+  .step { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; }
+  .dot {
+    width: 30px; height: 30px; margin: 4px 0; border-radius: 50%; display: grid; place-items: center; --mdc-icon-size: 17px;
+    background: color-mix(in srgb, var(--primary-text-color) 11%, transparent); color: var(--secondary-text-color);
+  }
+  .step.done .dot { background: var(--rewe-red); color: #fff; }
+  .step.now .dot {
+    width: 38px; height: 38px; margin: 0; --mdc-icon-size: 22px;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rewe-red) 22%, transparent);
+  }
+  .step.now { font-weight: 600; }
+  .step:not(.now) { color: var(--secondary-text-color); }
+  .step + .step::before {
+    content: ""; position: absolute; top: 18px; height: 3px; border-radius: 2px;
+    left: calc(-50% + 20px); right: calc(50% + 20px);
+    background: color-mix(in srgb, var(--primary-text-color) 13%, transparent);
+  }
+  .step.now + .step::before { left: calc(-50% + 27px); }
+  .step.now::before { right: calc(50% + 27px); }
+  .step.done::before { background: var(--rewe-red) !important; }
+
+  .info { display: flex; align-items: center; gap: 9px; min-height: 66px; padding: 8px 6px 8px 10px; }
+  .info .circle { width: 38px; height: 38px; --mdc-icon-size: 20px; }
+  .info .value { font-size: 15px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em; }
+  .info .label { font-size: 12.5px; line-height: 1.3; }
+  .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+  .action {
+    height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    font-size: 12.5px; font-weight: 600; --mdc-icon-size: 20px;
+  }
+  .action ha-icon { color: var(--c); }
+  .action[disabled] { opacity: .6; cursor: default; }
+  .busy ha-icon { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .busy ha-icon { animation: none; opacity: .5; } }
+  .updated { min-height: 16px; margin-top: 12px; text-align: center; font-size: 12px; line-height: 16px; }
+  .missing { padding: 16px; }
+
+  dialog {
+    width: min(430px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - 32px); overflow: auto;
+    margin: auto; padding: 18px 14px 14px; border-radius: 32px;
+    border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+    background: var(--rewe-popup-background, var(--ha-dialog-surface-background, var(--primary-background-color, #fafafa)));
+    -webkit-backdrop-filter: blur(24px) saturate(1.2); backdrop-filter: blur(24px) saturate(1.2);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, .3); font-family: inherit;
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog[open] { animation: rise .18s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  @media (max-width: 500px) {
+    dialog { margin-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+`;
+
+class ReweLieferungCard extends HTMLElement {
+  static getConfigElement() {
+    return document.createElement(EDITOR);
+  }
+
+  static getStubConfig() {
+    return { layout: "popup", border: true };
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card></ha-card><dialog></dialog>`;
+    this._card = this.shadowRoot.querySelector("ha-card");
+    this._dialog = this.shadowRoot.querySelector("dialog");
+    this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
+    this._dialog.addEventListener("close", () => this._render());
+  }
+
+  setConfig(config) {
+    if (config.entity && !String(config.entity).startsWith("sensor.")) {
+      throw new Error("entity: sensor.… erwartet");
+    }
+    if (config.layout && !["popup", "full"].includes(config.layout)) {
+      throw new Error('layout: "popup" oder "full" erwartet');
+    }
+    this._config = { layout: "popup", border: true, ...config };
+    if (this._config.layout === "full" && this._dialog.open) this._dialog.close();
+    this._update();
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    const id = this._entityId;
+    if (
+      !old ||
+      !id ||
+      old.states[id] !== hass.states[id] ||
+      old.language !== hass.language ||
+      old.locale !== hass.locale ||
+      old.connection !== hass.connection
+    ) {
+      this._update();
+    }
+  }
+
+  connectedCallback() {
+    this._update();
+  }
+
+  disconnectedCallback() {
+    if (this._dialog.open) this._dialog.close();
+    this._unsubscribe();
+  }
+
+  getCardSize() {
+    return this._config?.layout === "full" ? 7 : 2;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  _update() {
+    if (!this._hass || !this._config) return;
+    this._entityId = this._config.entity || findEntity(this._hass);
+    if (this.isConnected) this._subscribe();
+    this._render();
+  }
+
+  /**
+   * Zeitpunkt der letzten Abfrage. `last_reported` ändert sich auch ohne neuen
+   * Status, kommt im Frontend aber nicht an; ein Template liefert es minütlich.
+   */
+  async _subscribe(force = false) {
+    const key = this._entityId;
+    const connection = this._hass.connection;
+    if (!key || !connection) return;
+    if (!force && this._subKey === key && this._subConnection === connection) return;
+    this._unsubscribe();
+    this._subKey = key;
+    this._subConnection = connection;
+    const token = (this._subToken = {});
+    try {
+      const unsubscribe = await connection.subscribeMessage(
+        (msg) => {
+          if (this._subToken !== token || msg.result === undefined) return;
+          this._reported = parseDate(Number(msg.result) * 1000);
+          this._render();
+        },
+        {
+          type: "render_template",
+          template:
+            "{% set s = states[entity] %}{% set tick = now() %}" +
+            "{{ s.last_reported.timestamp() if s else 0 }}",
+          variables: { entity: key },
+        }
+      );
+      if (this._subToken === token) this._unsub = unsubscribe;
+      else unsubscribe();
+    } catch (err) {
+      if (this._subToken === token) this._reported = null;
+    }
+  }
+
+  _unsubscribe() {
+    this._subToken = null;
+    this._subKey = null;
+    const unsubscribe = this._unsub;
+    this._unsub = null;
+    if (unsubscribe) Promise.resolve(unsubscribe()).catch(() => {});
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    const t = textsFor(this._hass);
+    const stateObj = this._hass.states[this._entityId];
+    const full = this._config.layout === "full";
+    const classes = `outer ${full ? "full" : "tile"}${this._config.border === false ? " plain" : ""}`;
+    if (this._card.className !== classes) this._card.className = classes;
+
+    if (!stateObj) {
+      this._set(this._card, `<div class="missing">${escapeHtml(t.missing)}</div>`);
+      return;
+    }
+    const model = buildModel(this._hass, stateObj);
+    this._set(this._card, full ? this._details(model, t) : this._compact(model, t));
+    if (!full && this._dialog.open) this._set(this._dialog, this._popup(model, t));
+  }
+
+  /** Nur bei echter Änderung neu zeichnen, damit Fokus und Tippen erhalten bleiben. */
+  _set(target, html) {
+    if (target._html === html) return;
+    const focused = target.contains(this.shadowRoot.activeElement)
+      ? this.shadowRoot.activeElement.dataset.do
+      : null;
+    target._html = html;
+    target.innerHTML = html;
+    if (focused) target.querySelector(`[data-do="${focused}"]`)?.focus({ preventScroll: true });
+  }
+
+  _compact(m, t) {
+    return `
+      <button class="compact" data-do="open" aria-haspopup="dialog" title="${escapeHtml(t.details)}">
+        <div class="row">
+          <div class="circle ${m.active ? "" : "off"}" ${m.active ? 'style="--c:var(--rewe-red)"' : ""}>${icon("truck-delivery")}</div>
+          <div class="grow">
+            <div class="status">${escapeHtml(m.status)}</div>
+            <div class="muted">${escapeHtml(m.short || m.sub)}</div>
+          </div>
+          ${m.active && m.big ? `<div class="big">${escapeHtml(m.big)}</div>` : ""}
+        </div>
+        ${m.active ? `<div class="bar">${[0, 1, 2, 3].map((i) => `<i class="${i <= m.step ? "done" : ""}"></i>`).join("")}</div>` : ""}
+      </button>`;
+  }
+
+  _popup(m, t) {
+    return `
+      <div class="head"><div class="grow">${escapeHtml(t.title)}</div>
+        <button data-do="close" aria-label="${escapeHtml(t.close)}">${icon("close")}</button></div>
+      ${this._details(m, t)}`;
+  }
+
+  _details(m, t) {
+    const tag = m.tracking ? "button" : "div";
+    const steps = [
+      ["cart-check", t.open],
+      m.packing ? ["basket", t.inPicking] : ["package-variant-closed", t.pickingCompleted],
+      ["truck-delivery", t.inDelivery],
+      ["home-import-outline", t.atHome],
+    ];
+    const actions = [
+      m.tip &&
+        `<button class="surface action" data-do="tip" style="--c:${COLORS.teal}" ${m.tip.url ? "" : "disabled"}>${icon("hand-coin")}${escapeHtml(m.tip.url ? t.tip : t.cashOnly)}</button>`,
+      `<button class="surface action" data-do="shop" style="--c:var(--rewe-red)">${icon("cart")}${escapeHtml(t.shop)}</button>`,
+      `<button class="surface action ${this._busy ? "busy" : ""}" data-do="refresh" style="--c:${COLORS.blue}">${icon("refresh")}${escapeHtml(t.refresh)}</button>`,
+    ].filter(Boolean);
+    return `
+      <div class="grid">
+        <${tag} class="surface hero" ${m.tracking ? `data-do="track" title="${escapeHtml(t.track)}"` : ""}>
+          <div class="top">
+            <div class="grow">
+              <div class="status ${m.active ? "" : "calm"}">${escapeHtml(m.status)}</div>
+              ${m.big ? `<div class="big">${escapeHtml(m.big)}</div>` : ""}
+              <div class="sub muted">${escapeHtml(m.sub)}</div>
+            </div>
+            ${m.tracking ? `<ha-icon class="muted" icon="mdi:open-in-new"></ha-icon>` : ""}
+          </div>
+          ${
+            m.active
+              ? `<div class="steps">${steps
+                  .map(
+                    ([name, label], i) =>
+                      `<div class="step ${i <= m.step ? "done" : ""} ${i === m.step ? "now" : ""}"><div class="dot">${icon(name)}</div>${escapeHtml(label)}</div>`
+                  )
+                  .join("")}</div>`
+              : ""
+          }
+        </${tag}>
+        ${m.tiles
+          .map(
+            (x) =>
+              `<div class="surface info"><div class="circle" style="--c:${COLORS[x.color]}">${icon(x.icon)}</div>
+               <div class="grow"><div class="value">${escapeHtml(x.value)}</div><div class="label muted">${escapeHtml(x.label)}</div></div></div>`
+          )
+          .join("")}
+      </div>
+      <div class="actions">${actions.join("")}</div>
+      <div class="updated muted" aria-live="polite">${escapeHtml(this._updatedText(t))}</div>`;
+  }
+
+  _updatedText(t) {
+    if (!this._reported || !this._reported.getTime()) return "";
+    const lang = this._hass.locale?.language || this._hass.language;
+    const time = this._reported.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+    const day =
+      dayDiff(this._reported) === 0
+        ? ""
+        : `${this._reported.toLocaleDateString(lang, { day: "2-digit", month: "2-digit" })} `;
+    return t.updated(day + t.clock(time));
+  }
+
+  _onClick(ev) {
+    if (ev.target === this._dialog) {
+      // Nur ein Tipp neben das Popup schließt es, nicht einer auf den Rand darin.
+      const box = this._dialog.getBoundingClientRect();
+      const inside =
+        ev.clientX >= box.left && ev.clientX <= box.right &&
+        ev.clientY >= box.top && ev.clientY <= box.bottom;
+      if (!inside) this._dialog.close();
+      return;
+    }
+    const action = ev.target.closest?.("[data-do]")?.dataset.do;
+    if (!action) return;
+    ev.stopPropagation();
+    const stateObj = this._hass.states[this._entityId];
+    const model = stateObj && buildModel(this._hass, stateObj);
+    if (action === "open") this._open();
+    else if (action === "close") this._dialog.close();
+    else if (action === "track" && model?.tracking) this._openUrl(model.tracking);
+    else if (action === "tip" && model?.tip?.url) this._openUrl(model.tip.url);
+    else if (action === "shop") this._openShop();
+    else if (action === "refresh") this._refresh();
+  }
+
+  /** Eingebautes Popup, oder die eingestellte Aktion, z. B. ein eigenes Popup (#…). */
+  _open() {
+    if (this._config.tap_action) {
+      this.dispatchEvent(
+        new CustomEvent("hass-action", {
+          bubbles: true,
+          composed: true,
+          detail: {
+            config: { entity: this._entityId, tap_action: this._config.tap_action },
+            action: "tap",
+          },
+        })
+      );
+      return;
+    }
+    this._dialog.showModal();
+    this._render();
+  }
+
+  _openUrl(url) {
+    window.open(url, "_blank", "noreferrer");
+  }
+
+  _openShop() {
+    // rewe:// öffnet die App, gibt es aber nur auf iPhone und iPad.
+    const ios =
+      /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    this._openUrl(ios ? APP_URL : SHOP_URL);
+  }
+
+  async _refresh() {
+    if (this._busy) return;
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callService("homeassistant", "update_entity", { entity_id: this._entityId });
+    } catch (err) {
+      // Home Assistant zeigt die Fehlermeldung selbst an.
+    } finally {
+      this._busy = false;
+      this._subscribe(true);
+      this._render();
+    }
+  }
+}
+
+class ReweLieferungCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    const t = textsFor(this._hass).editor;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (s) => textsFor(this._hass).editor[s.name];
+      this._form.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const config = { ...ev.detail.value };
+        if (!config.entity) delete config.entity;
+        if (!config.tap_action) delete config.tap_action;
+        this.dispatchEvent(
+          new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true })
+        );
+      });
+      this.append(this._form);
+    }
+    this._form.schema = [
+      {
+        name: "layout",
+        required: true,
+        selector: {
+          select: {
+            mode: "list",
+            options: [
+              { value: "popup", label: t.popup },
+              { value: "full", label: t.full },
+            ],
+          },
+        },
+      },
+      { name: "border", selector: { boolean: {} } },
+      { name: "entity", selector: { entity: { integration: PLATFORM, domain: "sensor" } } },
+      ...(this._config.layout === "full"
+        ? []
+        : [{ name: "tap_action", selector: { ui_action: {} } }]),
+    ];
+    this._form.hass = this._hass;
+    this._form.data = { layout: "popup", border: true, ...this._config };
+  }
+}
+
+if (!customElements.get(CARD)) {
+  customElements.define(CARD, ReweLieferungCard);
+  customElements.define(EDITOR, ReweLieferungCardEditor);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: CARD,
+    name: "REWE Lieferung",
+    description: "Status, Ankunftszeit und Verfolgung deiner REWE-Lieferung",
+    preview: true,
+    documentationURL: "https://github.com/Sierra0098/rewe-lieferung-card",
+  });
+  console.info(`%c REWE-LIEFERUNG-CARD %c ${VERSION} `, "background:#c4282b;color:#fff", "");
+}

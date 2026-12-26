@@ -1,0 +1,81 @@
+# REWE Lieferung Card
+
+Dashboard-Karte für Home Assistant, die den Stand deiner REWE-Lieferung zeigt: klein als
+Kachel in der Übersicht oder groß mit allen Details.
+
+| Klein | Groß | Dunkel |
+| --- | --- | --- |
+| ![Kachel mit Status und Ankunftszeit](docs/klein.png) | ![Karte mit allen Details](docs/gross.png) | ![Karte im dunklen Theme](docs/dunkel.png) |
+
+Die Bilder zeigen erfundene Daten.
+
+## Voraussetzung
+
+Die Integration [REWE Lieferung](https://github.com/Sierra0098/ha-rewe-lieferung) ab
+Version 0.1.9 (zurzeit eine Vorabversion). Ältere Versionen liefern die nötigen Daten nicht.
+
+## Installation über HACS
+
+1. In HACS dieses Repository als benutzerdefiniertes Repository hinzufügen, Typ **Dashboard**:
+   `https://github.com/Sierra0098/rewe-lieferung-card`
+2. **REWE Lieferung Card** herunterladen und die Seite neu laden.
+3. Im Dashboard eine Karte hinzufügen und **REWE Lieferung** wählen.
+
+## Einstellungen
+
+Alles lässt sich im Karten-Editor einstellen. Den Sensor findet die Karte selbst.
+
+| Option | Werte | Standard | Bedeutung |
+| --- | --- | --- | --- |
+| `layout` | `popup`, `full` | `popup` | Klein als Kachel, oder groß mit allen Details |
+| `border` | `true`, `false` | `true` | Äußerer Rand mit Hintergrund |
+| `tap_action` | Aktion | eingebautes Popup | Was ein Tipp auf die kleine Kachel öffnet |
+| `entity` | Sensor | automatisch | Status-Sensor der Integration |
+
+### Klein in der Übersicht
+
+```yaml
+type: custom:rewe-lieferung-card
+```
+
+Ein Tipp öffnet das eingebaute Popup mit allen Details.
+
+### Groß in einem eigenen Popup
+
+Zum Beispiel mit Bubble Card. Ohne äußeren Rand passt sich die Karte in das Popup ein:
+
+```yaml
+type: vertical-stack
+cards:
+  - type: custom:bubble-card
+    card_type: pop-up
+    hash: "#rewe"
+    name: REWE Lieferung
+    icon: mdi:truck-delivery
+  - type: custom:rewe-lieferung-card
+    layout: full
+    border: false
+```
+
+Die kleine Kachel öffnet dann dieses Popup:
+
+```yaml
+type: custom:rewe-lieferung-card
+tap_action:
+  action: navigate
+  navigation_path: "#rewe"
+```
+
+### Farben
+
+Farben, Schrift und Rahmen kommen aus deinem Theme. Im Theme lassen sich zusätzlich setzen:
+`rewe-status-color`, `rewe-tile-background` und `rewe-popup-background`.
+
+## Entwicklung
+
+`npm install && npx playwright install chromium && npm test`
+
+## Hinweis
+
+Inoffizielles Projekt, keine Verbindung zu REWE. „REWE“ ist eine Marke der REWE Group.
+Lizenz: MIT

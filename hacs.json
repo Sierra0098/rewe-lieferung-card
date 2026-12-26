@@ -1,0 +1,7 @@
+{
+  "name": "REWE Lieferung Card",
+  "filename": "rewe-lieferung-card.js",
+  "render_readme": true,
+  "country": "DE",
+  "homeassistant": "2024.11.0"
+}
