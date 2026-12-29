@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -37,11 +37,14 @@ const TEXTS = {
   de: {
     title: "REWE Lieferung",
     open: "Bestellt",
+    fixed: "Bestätigt",
     inPicking: "Wird gepackt",
     pickingCompleted: "Gepackt",
     inDelivery: "Unterwegs",
     delivered: "Geliefert",
+    packing: "Packen",
     atHome: "Bei dir",
+    planned: "Geplant",
     noDelivery: "Keine Lieferung geplant",
     noDeliveryHint: "Neue Bestellungen erscheinen hier",
     unavailable: "Nicht erreichbar",
@@ -59,6 +62,7 @@ const TEXTS = {
     clock: (t) => `${t} Uhr`,
     since: {
       open: "Bestellt",
+      fixed: "Bestätigt",
       inPicking: "Packen seit",
       pickingCompleted: "Gepackt",
       inDelivery: "Losgefahren",
@@ -94,11 +98,14 @@ const TEXTS = {
   en: {
     title: "REWE delivery",
     open: "Ordered",
+    fixed: "Confirmed",
     inPicking: "Being packed",
     pickingCompleted: "Packed",
     inDelivery: "On its way",
     delivered: "Delivered",
+    packing: "Packing",
     atHome: "With you",
+    planned: "Planned",
     noDelivery: "No delivery planned",
     noDeliveryHint: "New orders will show up here",
     unavailable: "Unavailable",
@@ -116,6 +123,7 @@ const TEXTS = {
     clock: (t) => t,
     since: {
       open: "Ordered",
+      fixed: "Confirmed",
       inPicking: "Packing since",
       pickingCompleted: "Packed",
       inDelivery: "Departed",
@@ -150,7 +158,7 @@ const TEXTS = {
   },
 };
 
-const STEP_INDEX = { open: 0, inPicking: 1, pickingCompleted: 1, inDelivery: 2, delivered: 3 };
+const STEP_INDEX = { open: 0, fixed: 1, inPicking: 2, pickingCompleted: 2, inDelivery: 3, delivered: 4 };
 
 const textsFor = (hass) => TEXTS[(hass?.language || "de").startsWith("de") ? "de" : "en"];
 
@@ -251,7 +259,9 @@ function buildModel(hass, stateObj) {
   }
 
   // "Gleich da" und "Am Haus angekommen" liefert die Integration als Sensorwert.
-  const label = status === "inDelivery" ? stateObj.state : t[status] || stateObj.state;
+  // Einen unbekannten Status reicht sie unübersetzt durch, dann steht hier "Geplant".
+  const fallback = stateObj.state === status ? t.planned : stateObj.state;
+  const label = status === "inDelivery" ? stateObj.state : t[status] || fallback;
   const known = TEXTS.de.inDelivery === label ? t.inDelivery : label;
   const step = STEP_INDEX[status] ?? 0;
   const ahead = a.customers_before;
@@ -629,7 +639,7 @@ class ReweLieferungCard extends HTMLElement {
           </div>
           ${m.active && m.big ? `<div class="big">${escapeHtml(m.big)}</div>` : ""}
         </div>
-        ${m.active ? `<div class="bar">${[0, 1, 2, 3].map((i) => `<i class="${i <= m.step ? "done" : ""}"></i>`).join("")}</div>` : ""}
+        ${m.active ? `<div class="bar">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= m.step ? "done" : ""}"></i>`).join("")}</div>` : ""}
       </button>`;
   }
 
@@ -644,7 +654,8 @@ class ReweLieferungCard extends HTMLElement {
     const tag = m.tracking ? "button" : "div";
     const steps = [
       ["cart-check", t.open],
-      m.packing ? ["basket", t.inPicking] : ["package-variant-closed", t.pickingCompleted],
+      ["check-decagram", t.fixed],
+      m.packing ? ["basket", t.packing] : ["package-variant-closed", t.pickingCompleted],
       ["truck-delivery", t.inDelivery],
       ["home-import-outline", t.atHome],
     ];

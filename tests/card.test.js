@@ -27,6 +27,8 @@ const STATES = {
   unterwegs: ["Unterwegs", { ...base, order_status: "inDelivery", status_since: "2026-03-14T14:21:00+01:00", customers_before: 3, expected_arrival_start: "2026-03-14T15:10:00+01:00", expected_arrival_end: "2026-03-14T15:25:00+01:00", tipping_method: "PARTNER", tipping_url: "https://example.com/pay/1" }],
   gleichda: ["Gleich da", { ...base, order_status: "inDelivery", status_since: "2026-03-14T14:21:00+01:00", customers_before: 0, tipping_method: "CASH_ONLY" }],
   bestellt: ["Bestellt", { ...base, order_status: "open", status_since: "2026-03-13T18:04:00+01:00", time_slot_start: "2026-03-18T14:00:00+01:00", time_slot_end: "2026-03-18T16:00:00+01:00" }],
+  bestaetigt: ["fixed", { ...base, order_status: "fixed", status_since: "2026-03-13T18:04:00+01:00", time_slot_start: "2026-03-15T14:00:00+01:00", time_slot_end: "2026-03-15T16:00:00+01:00" }],
+  unbekannt: ["somethingNew", { ...base, order_status: "somethingNew" }],
   packen: ["Wird gepackt", { ...base, order_status: "inPicking", status_since: "2026-03-14T11:04:00+01:00" }],
   geliefert: ["Geliefert", { ...base, upcoming: false, order_status: "delivered", status_since: "2026-03-14T14:38:00+01:00" }],
   letzte: ["Geliefert", { ...base, upcoming: false, order_status: "delivered", status_since: "2026-03-09T16:08:00+01:00", time_slot_start: "2026-03-09T14:00:00+01:00", time_slot_end: "2026-03-09T18:00:00+01:00" }],
@@ -113,7 +115,9 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     unterwegs: ["15:10–15:25", "Erwartete Ankunft", "Noch 3", "Losgefahren", "Trinkgeld", "Zuletzt aktualisiert: 14:42 Uhr"],
     gleichda: ["Gleich da", "Du bist dran", "Nur bar"],
     bestellt: ["14:00–16:00", "Lieferfenster · Mittwoch", "18. März", "Bestellt · gestern"],
-    packen: ["Wird gepackt", "Packen seit"],
+    bestaetigt: ["Bestätigt", "Lieferfenster · morgen", "Bestätigt · gestern"],
+    unbekannt: ["Geplant"],
+    packen: ["Wird gepackt", "Packen", "Packen seit"],
     geliefert: ["Geliefert", "14:38 Uhr", "Heute"],
     letzte: ["Keine Lieferung geplant", "9. März", "Letzte Lieferung · vor 5 Tagen", "16:08 Uhr"],
     leer: ["Keine Lieferung geplant", "Neue Bestellungen erscheinen hier"],
@@ -123,7 +127,20 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     const page = await open(browser, name, { config: { layout: "full" } });
     const text = await page.text();
     for (const part of parts) assert.ok(text.includes(part), `${name}: "${part}" fehlt in\n${text}`);
-    if (["bestellt", "packen", "leer", "weg"].includes(name)) assert.ok(!text.includes("Trinkgeld"), name);
+    if (["bestellt", "bestaetigt", "unbekannt", "packen", "leer", "weg"].includes(name)) assert.ok(!text.includes("Trinkgeld"), name);
+    await done(page);
+  }
+
+  // Jeder Status färbt in Balken und Zeitstrahl gleich viele der fünf Schritte.
+  const steps = { bestellt: 1, bestaetigt: 2, unbekannt: 1, packen: 3, unterwegs: 4, geliefert: 5 };
+  for (const [name, count] of Object.entries(steps)) {
+    const page = await open(browser, name, {});
+    await page.shot(`kachel-${name}`);
+    const tile = await page.text();
+    await page.click("button.compact");
+    const seen = await page.evaluate(() => [".bar i", ".bar i.done", ".step", ".step.done"].map((q) => window.card.shadowRoot.querySelectorAll(q).length));
+    assert.deepEqual(seen, [5, count, 5, count], name);
+    assert.ok(!/fixed|somethingNew/.test(tile + (await page.text())), name);
     await done(page);
   }
 
