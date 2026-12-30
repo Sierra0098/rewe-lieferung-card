@@ -86,6 +86,9 @@ const TEXTS = {
       layout: "Darstellung",
       popup: "Klein: Kachel für die Übersicht",
       full: "Groß: alle Details, auch für ein eigenes Popup",
+      design: "Design der großen Karte",
+      simple: "Simple: schlicht und ruhig",
+      advanced: "Advanced: mit Animationen und mehr Funktionen",
       border: "Äußeren Rand anzeigen",
       colors: "Farben",
       multi: "Bunt",
@@ -147,6 +150,9 @@ const TEXTS = {
       layout: "Layout",
       popup: "Small: tile for the overview",
       full: "Large: all details, also for your own popup",
+      design: "Design of the large card",
+      simple: "Simple: plain and calm",
+      advanced: "Advanced: with animations and more features",
       border: "Show outer border",
       colors: "Colors",
       multi: "Colorful",
@@ -187,6 +193,34 @@ function findEntity(hass) {
     own.find((id) => hass.states[id]?.attributes.poll_interval_s !== undefined) ||
     own.find((id) => id.endsWith("_status"))
   );
+}
+
+/** Sucht den Artikel-Sensor (Integration ab 0.1.10), der zum Status-Sensor gehört. */
+function findArticlesEntity(hass, statusId) {
+  const device = hass?.entities?.[statusId]?.device_id;
+  return Object.values(hass?.entities || {})
+    .filter((e) => e.platform === PLATFORM && e.device_id === device)
+    .map((e) => e.entity_id)
+    .find((id) => Array.isArray(hass.states[id]?.attributes.articles));
+}
+
+/** Artikel der angezeigten Bestellung; null, wenn sie fehlen oder zu einer anderen gehören. */
+function readArticles(hass, statusId) {
+  const own = hass.states[findArticlesEntity(hass, statusId)]?.attributes;
+  if (!own || own.order_id !== hass.states[statusId]?.attributes.order_id) return null;
+  const items = own.articles.map((a) => ({
+    name: String(a.name ?? ""),
+    quantity: Number(a.quantity) || 1,
+    price: typeof a.price === "number" ? a.price : null,
+    total: typeof a.total === "number" ? a.total : null,
+  }));
+  const complete = items.length > 0 && items.every((a) => a.total !== null);
+  return {
+    items,
+    count: items.reduce((sum, a) => sum + a.quantity, 0),
+    // Warenwert ohne Gebühren, nur wenn jeder Artikel einen Preis hat.
+    total: complete ? Math.round(items.reduce((sum, a) => sum + a.total * 100, 0)) / 100 : null,
+  };
 }
 
 /** Übersetzt den Sensor in genau das, was die Karte anzeigt. */
@@ -479,6 +513,9 @@ class ReweLieferungCard extends HTMLElement {
     if (config.layout && !["popup", "full"].includes(config.layout)) {
       throw new Error('layout: "popup" oder "full" erwartet');
     }
+    if (config.design && !["simple", "advanced"].includes(config.design)) {
+      throw new Error('design: "simple" oder "advanced" erwartet');
+    }
     if (config.colors && !["multi", "single"].includes(config.colors)) {
       throw new Error('colors: "multi" oder "single" erwartet');
     }
@@ -488,7 +525,7 @@ class ReweLieferungCard extends HTMLElement {
     if (config.hash && !/^#?[^\s#]+$/.test(config.hash)) {
       throw new Error('hash: "#name" ohne Leerzeichen erwartet');
     }
-    this._config = { layout: "popup", border: true, colors: "multi", ...config };
+    this._config = { layout: "popup", design: "simple", border: true, colors: "multi", ...config };
     this._applyColor();
     if (this._config.layout === "full" && this._dialog.open) this._dialog.close();
     this._update();
@@ -517,6 +554,7 @@ class ReweLieferungCard extends HTMLElement {
       !old ||
       !id ||
       old.states[id] !== hass.states[id] ||
+      old.states[this._articlesId] !== hass.states[findArticlesEntity(hass, id)] ||
       old.language !== hass.language ||
       old.locale !== hass.locale ||
       old.connection !== hass.connection
@@ -551,6 +589,8 @@ class ReweLieferungCard extends HTMLElement {
   _update() {
     if (!this._hass || !this._config) return;
     this._entityId = this._config.entity || findEntity(this._hass);
+    this._articlesId = findArticlesEntity(this._hass, this._entityId);
+    this._articles = readArticles(this._hass, this._entityId);
     if (this.isConnected) this._subscribe();
     this._render();
   }
@@ -859,6 +899,19 @@ class ReweLieferungCardEditor extends HTMLElement {
           },
         },
       },
+      {
+        name: "design",
+        required: true,
+        selector: {
+          select: {
+            mode: "list",
+            options: [
+              { value: "simple", label: t.simple },
+              { value: "advanced", label: t.advanced },
+            ],
+          },
+        },
+      },
       { name: "border", selector: { boolean: {} } },
       {
         name: "colors",
@@ -885,6 +938,7 @@ class ReweLieferungCardEditor extends HTMLElement {
     this._form.hass = this._hass;
     this._form.data = {
       layout: "popup",
+      design: "simple",
       border: true,
       colors: "multi",
       ...this._config,

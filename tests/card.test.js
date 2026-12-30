@@ -101,7 +101,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
     await page.close();
   };
 
-  for (const theme of Object.keys(THEMES)) {
+  await Promise.all(Object.keys(THEMES).map(async (theme) => {
     for (const name of Object.keys(STATES)) {
       const page = await open(browser, name, { theme, config: { layout: "full" } });
       await page.shot(`${theme}-${name}`);
@@ -109,7 +109,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
       assert.deepEqual(wide, [], `${name}: Text läuft über`);
       await done(page);
     }
-  }
+  }));
 
   const expected = {
     unterwegs: ["15:10–15:25", "Erwartete Ankunft", "Noch 3", "Losgefahren", "Trinkgeld", "Zuletzt aktualisiert: 14:42 Uhr"],
@@ -233,6 +233,50 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   await page.waitForTimeout(250);
   await page.shot("einfarbig-popup");
   assert.equal(await page.evaluate(() => window.card.shadowRoot.querySelector("dialog").className), "single");
+  await done(page);
+
+  // Umschalter: Ohne Angabe gilt Simple, Unbekanntes wird abgelehnt.
+  page = await open(browser, "unterwegs", { config: { layout: "full" } });
+  assert.deepEqual(await page.evaluate(() => {
+    const c = window.card;
+    const seen = [c._config.design];
+    for (const design of ["advanced", "bunt"]) {
+      try { c.setConfig({ layout: "full", design }); seen.push(c._config.design); } catch { seen.push("abgelehnt"); }
+    }
+    return seen;
+  }), ["simple", "advanced", "abgelehnt"]);
+  await done(page);
+
+  // Artikel-Sensor: gehört zum selben Gerät und zur angezeigten Bestellung, auch wenn nur er sich ändert.
+  page = await open(browser, "unterwegs", { config: { layout: "full" } });
+  assert.deepEqual(await page.evaluate((id) => {
+    const card = window.card;
+    const articlesId = "sensor.test_artikel";
+    const entities = { [id]: { entity_id: id, platform: "rewe_lieferung", device_id: "d" }, [articlesId]: { entity_id: articlesId, platform: "rewe_lieferung", device_id: "d" } };
+    const push = (attributes) => {
+      card.hass = { ...window.hass, entities, states: { [id]: window.hass.states[id], [articlesId]: { state: "3", attributes } } };
+      return card._articles && [card._articles.items.length, card._articles.count, card._articles.total];
+    };
+    const articles = [{ name: "Apfel", quantity: 2, price: 0.35, total: 0.7 }, { name: "Brot", quantity: 1, price: 2.49, total: 2.49 }];
+    return [
+      card._articles,
+      push({ order_id: "TEST-1", articles }),
+      push({ order_id: "TEST-1", articles: [articles[0], { name: "Brot", quantity: 1, price: null, total: null }] }),
+      push({ order_id: "ANDERE", articles }),
+      push({}),
+    ];
+  }, ID), [null, [2, 3, 3.19], [2, 3, null], null, null]);
+  await done(page);
+
+  // Der Editor bietet den Umschalter an und zeigt ohne Angabe Simple.
+  page = await open(browser, "unterwegs", {});
+  assert.deepEqual(await page.evaluate(() => {
+    const editor = document.createElement("rewe-lieferung-card-editor");
+    editor.setConfig({ layout: "full" });
+    editor.hass = window.hass;
+    const form = editor.querySelector("ha-form");
+    return [form.data.design, form.schema.find((x) => x.name === "design").selector.select.options.map((o) => o.value), form.computeLabel({ name: "design" })];
+  }), ["simple", ["simple", "advanced"], "Design der großen Karte"]);
   await done(page);
 
   // Ohne äußeren Rand
