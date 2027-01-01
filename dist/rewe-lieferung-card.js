@@ -4,7 +4,7 @@
  * https://github.com/Sierra0098/rewe-lieferung-card
  * Inoffizielles Projekt, keine Verbindung zu REWE. Lizenz: MIT
  */
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const CARD = "rewe-lieferung-card";
 const EDITOR = "rewe-lieferung-card-editor";
 const PLATFORM = "rewe_lieferung";
@@ -789,7 +789,8 @@ class ReweLieferungCard extends HTMLElement {
   _renderAdvanced(m, t, orderId) {
     const articles = findArticles(this._hass, orderId);
     this._set(this._card, '<div class="title"></div><div class="picture"></div><div class="buttons"></div><div class="sheet"></div>');
-    const [title, picture, buttons, sheet] = this._card.children;
+    // Nicht über children: Erweiterungen wie card-mod hängen eigene Elemente in die Karte.
+    const [title, picture, buttons, sheet] = ["title", "picture", "buttons", "sheet"].map((name) => this._card.querySelector(`:scope > .${name}`));
     buttons.classList.toggle("driving", m.active && m.order === "inDelivery");
     this._set(title, this._advancedTitle(m));
     this._set(picture, m.active ? PICTURES[m.order] || PICTURES.open : PICTURES.none);

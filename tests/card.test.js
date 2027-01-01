@@ -282,6 +282,8 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
 
   // Advanced: Artikelliste, und das Bild bleibt beim Aktualisieren stehen
   page = await open(browser, "unterwegs", { config: { layout: "advanced" } });
+  // Erweiterungen wie card-mod setzen eigene Elemente in die Karte; der Aufbau darf nicht verrutschen.
+  await page.evaluate(() => window.card.shadowRoot.querySelector("ha-card").prepend(document.createElement("card-mod")));
   await page.evaluate(() => { window.svg = window.card.shadowRoot.querySelector(".picture svg"); });
   for (const what of ["track", "tip", "shop", "refresh"]) await page.click(`[data-do=${what}]`);
   assert.deepEqual(await page.evaluate(() => window.opened), ["https://wannkommt.rewe.de/TEST-1", "https://example.com/pay/1", "https://www.rewe.de/shop/"]);
@@ -290,6 +292,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   }, [ID, STATES.gleichda]);
   assert.ok((await page.text()).includes("Du bist dran"));
   assert.equal(await page.evaluate(() => window.svg.isConnected), true, "Bild wurde neu gezeichnet");
+  assert.deepEqual(await page.evaluate(() => [".title b", ".picture svg", ".buttons .main", ".sheet .when"].map((q) => window.card.shadowRoot.querySelectorAll(q).length)), [1, 1, 1, 1]);
   await page.click("[data-do=articles]");
   await page.waitForTimeout(250);
   await page.shot("advanced-artikel");
