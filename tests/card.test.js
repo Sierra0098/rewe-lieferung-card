@@ -13,6 +13,14 @@ try {
   // Ohne @mdi/js bleiben nur die Symbole leer.
 }
 const ID = "sensor.test_rewe_lieferung_status";
+const ARTICLES_ID = "sensor.test_rewe_lieferung_artikel";
+const ARTICLES = [
+  { name: "Bio Bananen", quantity: 6, price: 0.29, total: 1.74 },
+  { name: "Hafermilch 1 l", quantity: 4, price: 1.89, total: 7.56 },
+  { name: "Roggenmischbrot geschnitten 500 g", quantity: 1, price: 2.49, total: 2.49 },
+  { name: "Eier Freiland 10 Stück", quantity: 1, price: 3.29, total: 3.29 },
+  { name: "Tomaten <Rispe>", quantity: 2, price: 1.99, total: 3.98 },
+];
 const NOW = new Date("2026-03-14T14:42:00+01:00");
 
 const base = {
@@ -40,7 +48,7 @@ const THEMES = {
   dunkel: "--primary-text-color:#e6e7ea;--secondary-text-color:#a3a6ae;--primary-background-color:#111318;--card-background-color:#1d2026;--divider-color:rgba(255,255,255,.12)",
 };
 
-async function open(browser, name, { config = {}, theme = "hell", language = "de", width = 393 } = {}) {
+async function open(browser, name, { config = {}, theme = "hell", language = "de", width = 393, articles = ARTICLES } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 852 }, deviceScaleFactor: 2, timezoneId: "Europe/Berlin", locale: "de-DE" });
   page.setDefaultTimeout(5000);
   page.errors = [];
@@ -69,7 +77,7 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   }, mdi);
   await page.addScriptTag({ content: code, type: "module" });
   await page.waitForFunction(() => customElements.get("rewe-lieferung-card"));
-  await page.evaluate(([id, [state, attributes], config, language]) => {
+  await page.evaluate(([id, [state, attributes], config, language, articlesId, articles]) => {
     window.calls = [];
     window.opened = [];
     window.open = (u) => window.opened.push(u);
@@ -84,9 +92,14 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
       callService: async (...a) => void window.calls.push(a),
       connection: { subscribeMessage: async (cb) => { cb({ result: Date.now() / 1000 }); return () => {}; } },
     };
+    if (articles) {
+      const count = String(articles.reduce((n, a) => n + a.quantity, 0));
+      window.hass.states[articlesId] = { entity_id: articlesId, state: count, attributes: { order_id: "TEST-1", articles } };
+      window.hass.entities[articlesId] = { entity_id: articlesId, platform: "rewe_lieferung" };
+    }
     card.hass = window.hass;
     document.getElementById("root").append(card);
-  }, [ID, STATES[name], config, language]);
+  }, [ID, STATES[name], config, language, ARTICLES_ID, articles]);
   await page.waitForTimeout(80);
   page.text = () => page.evaluate(() => window.card.shadowRoot.querySelector("dialog[open], ha-card").innerText);
   page.shot = async (file) => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, file + ".png") });
@@ -235,8 +248,69 @@ async function open(browser, name, { config = {}, theme = "hell", language = "de
   assert.equal(await page.evaluate(() => window.card.shadowRoot.querySelector("dialog").className), "single");
   await done(page);
 
+  // Advanced: Bild je Status, nichts läuft über
+  const advanced = {
+    bestellt: ["Bestellt", "Mittwoch", "Lieferfenster · 18. März", "Bestellung öffnen", "14 Artikel", "Liste ansehen"],
+    bestaetigt: ["Bestätigt", "Morgen", "Bestätigt gestern"],
+    unbekannt: ["Geplant"],
+    packen: ["Wird gepackt", "Packen seit 11:04"],
+    gepackt: ["Gepackt"],
+    unterwegs: ["Noch 3 vor dir", "Live verfolgen", "15:10–15:25", "Erwartete Ankunft · Lieferfenster 14:00–16:00"],
+    gleichda: ["Gleich da", "Du bist dran", "Nur bar"],
+    geliefert: ["Geliefert", "Heute", "14:38 Uhr", "Lieferfenster 14:00–16:00"],
+    letzte: ["Keine Lieferung geplant", "9. März", "Letzte Lieferung · vor 5 Tagen"],
+    leer: ["Keine Lieferung geplant", "Neue Bestellungen erscheinen hier", "Neu bestellen"],
+    weg: ["Nicht erreichbar"],
+  };
+  STATES.gepackt = ["Gepackt", { ...STATES.packen[1], order_status: "pickingCompleted" }];
+  const pictures = new Set();
+  for (const theme of Object.keys(THEMES)) {
+    for (const [name, parts] of Object.entries(advanced)) {
+      page = await open(browser, name, { theme, config: { layout: "advanced" } });
+      if (process.env.SHOTS) await page.waitForTimeout(3000);
+      await page.shot(`advanced-${theme}-${name}`);
+      const text = await page.text();
+      for (const part of parts) assert.ok(text.includes(part), `${name}: "${part}" fehlt in\n${text}`);
+      assert.ok(!/fixed|somethingNew/.test(text), name);
+      const wide = await page.evaluate(() => [...window.card.shadowRoot.querySelectorAll(".title, .buttons, .sheet, .sheet *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth).map((e) => e.className));
+      assert.deepEqual(wide, [], `${name}: Text läuft über`);
+      pictures.add(await page.evaluate(() => window.card.shadowRoot.querySelector(".picture").innerHTML));
+      await done(page);
+    }
+  }
+  assert.equal(pictures.size, 7, "Jeder Status hat ein eigenes Bild");
+
+  // Advanced: Artikelliste, und das Bild bleibt beim Aktualisieren stehen
+  page = await open(browser, "unterwegs", { config: { layout: "advanced" } });
+  await page.evaluate(() => { window.svg = window.card.shadowRoot.querySelector(".picture svg"); });
+  for (const what of ["track", "tip", "shop", "refresh"]) await page.click(`[data-do=${what}]`);
+  assert.deepEqual(await page.evaluate(() => window.opened), ["https://wannkommt.rewe.de/TEST-1", "https://example.com/pay/1", "https://www.rewe.de/shop/"]);
+  await page.evaluate(([id, [state, attributes]]) => {
+    window.card.hass = { ...window.hass, states: { ...window.hass.states, [id]: { entity_id: id, state, attributes } } };
+  }, [ID, STATES.gleichda]);
+  assert.ok((await page.text()).includes("Du bist dran"));
+  assert.equal(await page.evaluate(() => window.svg.isConnected), true, "Bild wurde neu gezeichnet");
+  await page.click("[data-do=articles]");
+  await page.waitForTimeout(250);
+  await page.shot("advanced-artikel");
+  const list = await page.evaluate(() => window.card.shadowRoot.querySelector("dialog[open]").innerText);
+  for (const part of ["6 ×", "Tomaten <Rispe>", "14 Artikel", "19,06"]) assert.ok(list.includes(part), part);
+  await page.click("dialog [data-do=close]");
+  await done(page);
+
+  // Advanced ohne Artikel-Sensor (ältere Integration): stattdessen die Uhrzeit des Status
+  page = await open(browser, "unterwegs", { config: { layout: "advanced", colors: "single", color: "#00897b" }, articles: null });
+  await page.shot("advanced-ohne-artikel");
+  assert.ok((await page.text()).includes("Losgefahren"));
+  assert.equal(await page.evaluate(() => window.card.shadowRoot.querySelector("[data-do=articles]")), null);
+  await done(page);
+  page = await open(browser, "unterwegs", { width: 900, config: { layout: "advanced" }, language: "en" });
+  await page.shot("advanced-breit");
+  assert.ok((await page.text()).includes("Track live"));
+  await done(page);
+
   // Ohne äußeren Rand
-  for (const layout of ["popup", "full"]) {
+  for (const layout of ["popup", "full", "advanced"]) {
     page = await open(browser, "unterwegs", { config: { layout, border: false } });
     await page.shot(`ohne-rand-${layout}`);
     const css = await page.evaluate(() => { const c = getComputedStyle(window.card.shadowRoot.querySelector("ha-card")); return [c.borderTopWidth, c.backgroundColor, getComputedStyle(window.card.shadowRoot.querySelector("ha-card"), "::before").display]; });
